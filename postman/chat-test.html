@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Secure Connect - Chat Test</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; max-width: 760px; margin: 36px auto; padding: 0 18px; color: #20242b; }
+    h1 { margin-bottom: 8px; }
+    p { color: #596273; }
+    label { display: block; margin: 14px 0 6px; font-weight: 600; }
+    input, button { font: inherit; padding: 10px; }
+    input { width: 100%; border: 1px solid #cbd1da; border-radius: 6px; }
+    .line { display: flex; gap: 8px; }
+    .line input { flex: 1; }
+    button { border: 0; border-radius: 6px; background: #243b64; color: white; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    #messages { height: 290px; overflow-y: auto; border: 1px solid #d8dde5; border-radius: 6px; padding: 12px; margin: 14px 0; background: #fafbfc; }
+    .status { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Secure Connect Chat</h1>
+  <p>Use a JWT from the login API. Open this page in two tabs to test real-time messages.</p>
+
+  <label for="token">JWT token</label>
+  <input id="token" type="password" placeholder="Paste the token returned by /api/auth/login">
+
+  <div class="line" style="margin-top: 12px">
+    <button id="connect">Connect</button>
+    <span id="status" class="status">Disconnected</span>
+  </div>
+
+  <label for="room">Room</label>
+  <div class="line">
+    <input id="room" value="general" maxlength="30">
+    <button id="join" disabled>Join room</button>
+  </div>
+
+  <div id="messages" aria-live="polite"></div>
+
+  <label for="message">Message</label>
+  <div class="line">
+    <input id="message" maxlength="1000" placeholder="Write a message">
+    <button id="send" disabled>Send</button>
+  </div>
+
+  <script src="http://localhost:5000/socket.io/socket.io.js"></script>
+  <script>
+    let socket;
+    const status = document.getElementById('status');
+    const messages = document.getElementById('messages');
+    const sendButton = document.getElementById('send');
+    const joinButton = document.getElementById('join');
+
+    function addMessage(text) {
+      const line = document.createElement('div');
+      line.textContent = text;
+      messages.appendChild(line);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    document.getElementById('connect').addEventListener('click', () => {
+      const token = document.getElementById('token').value.trim();
+      if (!token) {
+        addMessage('Enter a JWT token first.');
+        return;
+      }
+
+      if (socket) socket.disconnect();
+      socket = io('http://localhost:5000', { auth: { token } });
+
+      socket.on('connect', () => {
+        status.textContent = 'Connected';
+        sendButton.disabled = false;
+        joinButton.disabled = false;
+        addMessage('Connected to Secure Connect.');
+      });
+      socket.on('connect_error', (error) => {
+        status.textContent = 'Connection failed';
+        addMessage(error.message);
+      });
+      socket.on('disconnect', () => {
+        status.textContent = 'Disconnected';
+        sendButton.disabled = true;
+        joinButton.disabled = true;
+      });
+      socket.on('chat:message', (data) => {
+        addMessage(`[${data.room}] ${data.username}: ${data.message}`);
+      });
+      socket.on('chat:joined', (data) => addMessage(`Joined room: ${data.room}`));
+      socket.on('chat:error', (data) => addMessage(`Error: ${data.message}`));
+    });
+
+    joinButton.addEventListener('click', () => {
+      socket.emit('chat:join', document.getElementById('room').value.trim());
+    });
+
+    function sendMessage() {
+      const message = document.getElementById('message');
+      const room = document.getElementById('room').value.trim() || 'general';
+      if (!message.value.trim() || !socket) return;
+      socket.emit('chat:message', { room, message: message.value.trim() });
+      message.value = '';
+    }
+
+    sendButton.addEventListener('click', sendMessage);
+    document.getElementById('message').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') sendMessage();
+    });
+  </script>
+</body>
+</html>
